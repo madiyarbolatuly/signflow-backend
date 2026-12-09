@@ -16,6 +16,7 @@ from app.schemas import (
     UserIn,
     UserOut,
 )
+from app.scripts.seed import TEMPLATE_POPULARITY
 
 router = APIRouter(tags=["Администрирование"])
 
@@ -27,8 +28,9 @@ async def list_templates(session: SessionDep, user: CurrentUser) -> list[MemoTem
     Доступно всем: автор выбирает шаблон при создании записки.
 
     Сначала самые востребованные — по числу записок, созданных по шаблону
-    (черновики тоже считаются: человек этот шаблон искал). При равенстве —
-    порядок заведения, как в seed.
+    (черновики тоже считаются: человек этот шаблон искал). При равенстве, в
+    том числе пока записок нет, — по ожидаемой частоте (`TEMPLATE_POPULARITY`),
+    затем заведённые администратором — в порядке заведения.
     """
     usage = (
         select(Memo.template_id, func.count(Memo.id).label("uses"))
@@ -37,12 +39,16 @@ async def list_templates(session: SessionDep, user: CurrentUser) -> list[MemoTem
         .subquery()
     )
     rows = await session.execute(
-        select(MemoTemplate)
+        select(MemoTemplate, func.coalesce(usage.c.uses, 0))
         .outerjoin(usage, usage.c.template_id == MemoTemplate.id)
         .where(MemoTemplate.is_active.is_(True))
-        .order_by(func.coalesce(usage.c.uses, 0).desc(), MemoTemplate.id)
     )
-    return list(rows.scalars().all())
+    rank = {code: i for i, code in enumerate(TEMPLATE_POPULARITY)}
+    ordered = sorted(
+        rows.all(),
+        key=lambda row: (-row[1], rank.get(row[0].code, len(rank)), row[0].id),
+    )
+    return [template for template, _ in ordered]
 
 
 @router.post("/templates", response_model=TemplateOut, status_code=status.HTTP_201_CREATED)

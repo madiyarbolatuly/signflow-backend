@@ -378,3 +378,10 @@ def test_signed_letter_pdf_with_sheet_builds():
     data = pdf.render(memo=memo, author=author, document=doc, sheet_rows=rows)
     assert data.startswith(b"%PDF-")
 
+
+def test_every_template_has_a_popularity_rank():
+    """Новый шаблон без места в списке частоты ушёл бы в конец выпадающего
+    списка — его легко не заметить."""
+    from app.scripts.seed import TEMPLATE_POPULARITY
+
+    assert sorted(TEMPLATE_POPULARITY) == sorted(t["code"] for t in TEMPLATES)

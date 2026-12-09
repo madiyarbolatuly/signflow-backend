@@ -322,7 +322,8 @@ async def test_dismissal_statement_from_preview_to_signed_pdf(api):
     headers = await _login(client, "author@example.com", "verysecret123")
 
     templates = (await client.get(f"{PREFIX}/admin/templates", headers=headers)).json()
-    assert [t["code"] for t in templates][:3] == ["hiring", "annual_leave", "dismissal"]
+    # Записок ещё нет — порядок по ожидаемой частоте.
+    assert [t["code"] for t in templates][:3] == ["memo_free", "annual_leave", "unpaid_leave"]
 
     # ─── предпросмотр до сохранения: пустое поле видно как пропуск ──────────
     resp = await client.post(
@@ -549,7 +550,7 @@ async def test_childcare_leave_needs_the_birth_certificate(api):
 
 async def test_templates_are_listed_most_used_first(api):
     """В списке при создании записки сначала востребованные шаблоны; при
-    равном числе записок — порядок seed."""
+    равном числе записок — ожидаемая частота из seed."""
     from sqlalchemy import select
 
     from app.db.tables import Memo, MemoTemplate
@@ -569,4 +570,4 @@ async def test_templates_are_listed_most_used_first(api):
     headers = await _login(client, "author@example.com", "verysecret123")
     codes = [t["code"] for t in
              (await client.get(f"{PREFIX}/admin/templates", headers=headers)).json()]
-    assert codes[:4] == ["advance", "dismissal", "hiring", "annual_leave"]
+    assert codes[:4] == ["advance", "dismissal", "memo_free", "annual_leave"]

@@ -404,6 +404,24 @@ TEMPLATES = [
     },
 ]
 
+#: Ожидаемая частота шаблонов — порядок в списке, пока записок мало. Как
+#: только по шаблонам начнут создавать записки, порядок задаёт их число
+#: (`list_templates`), а этот список решает только при равенстве.
+TEMPLATE_POPULARITY = [
+    "memo_free",
+    "annual_leave",
+    "unpaid_leave",
+    "advance",
+    "memo_deduction",
+    "deduction_card",
+    "hiring",
+    "dismissal",
+    "tax_deduction",
+    "salary_account",
+    "childcare_leave",
+    "childcare_return",
+]
+
 _COMPANY_KEYS = tuple(k for k in COMPANIES[0] if k != "code")
 
 
