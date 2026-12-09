@@ -118,7 +118,7 @@ async def create_user(data: UserIn, session: SessionDep, admin: AdminUser) -> Us
         # Пароль необязателен: сотруднику, который только подписывает по
         # ссылке, учётная запись для входа не нужна.
         password_hash=hash_password(data.password) if data.password else None,
-        # Пароль придумал администратор — при первом входе сотрудник задаст свой.
+        # Пароль придумал администратор — при входе сотруднику предложат сменить.
         must_change_password=bool(data.password),
     )
     session.add(user)

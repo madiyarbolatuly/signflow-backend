@@ -1,4 +1,4 @@
-"""Смена выданного пароля при первом входе и в любой момент потом."""
+"""Смена пароля: предлагается после входа с выданным, доступна в любой момент."""
 
 from sqlalchemy import select
 
@@ -35,7 +35,8 @@ async def _change(client, headers, current: str, new: str):
     )
 
 
-async def test_issued_password_lets_in_only_to_change_it(api):
+async def test_issued_password_is_flagged_but_does_not_block_work(api):
+    """После входа с выданным паролем смену предлагают, но не требуют."""
     client, maker = api
     await _issued_password(maker)
     headers = await _login(client)
@@ -44,10 +45,8 @@ async def test_issued_password_lets_in_only_to_change_it(api):
     assert me.status_code == 200
     assert me.json()["must_change_password"] is True
 
-    # Интерфейс отправляет на смену пароля, но держит это сервер.
     resp = await client.get(f"{PREFIX}/memos/outgoing", headers=headers)
-    assert resp.status_code == 403
-    assert "смените" in resp.json()["detail"]
+    assert resp.status_code == 200, "работать можно и с выданным паролем"
 
     resp = await _change(client, headers, OLD, NEW)
     assert resp.status_code == 204, resp.text

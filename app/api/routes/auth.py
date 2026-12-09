@@ -3,7 +3,7 @@
 from fastapi import APIRouter, status
 from sqlalchemy import select
 
-from app.api.deps import AccountUser, SessionDep
+from app.api.deps import CurrentUser, SessionDep
 from app.core.exceptions import http_400, http_401
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.tables import User
@@ -37,15 +37,15 @@ async def login(data: LoginRequest, session: SessionDep) -> TokenResponse:
 
 
 @router.get("/me", response_model=MeOut)
-async def me(user: AccountUser) -> User:
+async def me(user: CurrentUser) -> User:
     return user
 
 
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
-async def change_password(data: ChangePasswordRequest, user: AccountUser) -> None:
+async def change_password(data: ChangePasswordRequest, user: CurrentUser) -> None:
     """
-    Смена пароля самим сотрудником — обязательная после выданного
-    администратором и доступная в любой момент потом.
+    Смена пароля самим сотрудником — в любой момент. После входа с паролем,
+    выданным администратором, интерфейс предлагает её окном, но не требует.
     """
     # 400, а не 401: на 401 клиент выходит из системы, а человек всего лишь
     # ошибся в старом пароле.
