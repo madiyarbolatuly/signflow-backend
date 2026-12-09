@@ -22,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ulid import ULID
@@ -91,6 +92,12 @@ class User(Base):
     )
     role: Mapped[str] = mapped_column(String(32), nullable=False, default=UserRole.author)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    #: Пароль выдан администратором (CSV, карточка сотрудника) — его видели
+    #: другие люди. Пока сотрудник не задаст свой, сервер пускает его только
+    #: на смену пароля.
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = created_at_column()
 

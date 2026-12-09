@@ -13,7 +13,8 @@
 
 Уже выданный пароль по умолчанию не меняется: повторный запуск выдаёт
 пароли только новым сотрудникам, и никто не теряет работающий вход.
-Перевыпустить всем — `--reset`.
+Перевыпустить всем — `--reset`. При первом входе с выданным паролем
+сотрудник обязан задать свой.
 
 Сотрудник компании определяется по подразделению: при загрузке справочника
 подразделения называются «Отдел (Компания)».
@@ -97,6 +98,8 @@ def _issue(user: User, result: Result, *, reset: bool) -> None:
         return
     password = new_password()
     user.password_hash = hash_password(password)
+    # Пароль из CSV видел тот, кто его раздавал: при входе сотрудник задаст свой.
+    user.must_change_password = True
     result.issued.append(Issued(user.full_name, user.email, user.position, password))
 
 

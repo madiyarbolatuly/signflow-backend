@@ -1,13 +1,13 @@
-"""Вход сотрудника и сведения о текущем пользователе."""
+"""Вход сотрудника, сведения о текущем пользователе и смена пароля."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, status
 from sqlalchemy import select
 
-from app.api.deps import CurrentUser, SessionDep
-from app.core.exceptions import http_401
-from app.core.security import create_access_token, verify_password
+from app.api.deps import AccountUser, SessionDep
+from app.core.exceptions import http_400, http_401
+from app.core.security import create_access_token, hash_password, verify_password
 from app.db.tables import User
-from app.schemas import LoginRequest, TokenResponse, UserOut
+from app.schemas import ChangePasswordRequest, LoginRequest, MeOut, TokenResponse
 
 router = APIRouter(tags=["Авторизация"])
 
@@ -36,6 +36,25 @@ async def login(data: LoginRequest, session: SessionDep) -> TokenResponse:
     )
 
 
-@router.get("/me", response_model=UserOut)
-async def me(user: CurrentUser) -> User:
+@router.get("/me", response_model=MeOut)
+async def me(user: AccountUser) -> User:
     return user
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password(data: ChangePasswordRequest, user: AccountUser) -> None:
+    """
+    Смена пароля самим сотрудником — обязательная после выданного
+    администратором и доступная в любой момент потом.
+    """
+    # 400, а не 401: на 401 клиент выходит из системы, а человек всего лишь
+    # ошибся в старом пароле.
+    if not user.password_hash or not verify_password(data.current_password, user.password_hash):
+        raise http_400("Текущий пароль указан неверно")
+    if len(data.new_password.encode("utf-8")) > 72:
+        raise http_400("Пароль слишком длинный: не больше 72 байт")
+    if data.new_password == data.current_password:
+        raise http_400("Новый пароль должен отличаться от текущего")
+
+    user.password_hash = hash_password(data.new_password)
+    user.must_change_password = False

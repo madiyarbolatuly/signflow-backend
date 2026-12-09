@@ -22,10 +22,11 @@ oauth2_scheme = OAuth2PasswordBearer(
 SessionDep = Annotated[AsyncSession, Depends(get_async_session)]
 
 
-async def get_current_user(
+async def get_account_user(
     token: Annotated[str, Depends(oauth2_scheme)],
     session: SessionDep,
 ) -> User:
+    """Владелец токена, даже если ему ещё нужно сменить выданный пароль."""
     try:
         payload = decode_access_token(token)
     except jwt.PyJWTError as exc:
@@ -44,6 +45,19 @@ async def get_current_user(
         # Уволенный сотрудник с ещё живым токеном не должен подписывать.
         raise http_403("Учётная запись отключена")
 
+    return user
+
+
+#: Только для `/auth/me` и смены пароля.
+AccountUser = Annotated[User, Depends(get_account_user)]
+
+
+async def get_current_user(user: AccountUser) -> User:
+    # Выданный администратором пароль знают и другие: пока сотрудник не
+    # задал свой, работать с документами от его имени нельзя. Проверка на
+    # сервере — переадресация в интерфейсе её только повторяет.
+    if user.must_change_password:
+        raise http_403("Сначала смените выданный пароль")
     return user
 
 

@@ -41,6 +41,20 @@ class UserOut(BaseModel):
     role: str
 
 
+class MeOut(UserOut):
+    """`/auth/me`: в справочнике сотрудников признака смены пароля нет — он
+    касается только самого человека."""
+
+    must_change_password: bool
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    #: Не длиннее 72 байт: bcrypt остальное отбрасывает, и длинный пароль
+    #: совпадал бы с любым, у которого то же начало.
+    new_password: str = Field(min_length=8, max_length=72)
+
+
 # ─── служебные записки ───────────────────────────────────────────────────────
 class MemoCreate(BaseModel):
     title: str = Field(min_length=1, max_length=500)
