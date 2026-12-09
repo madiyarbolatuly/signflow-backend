@@ -1,13 +1,13 @@
 """Администрирование: сотрудники, подразделения, шаблоны служебных записок."""
 
 from fastapi import APIRouter, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.deps import AdminUser, CurrentUser, SessionDep
 from app.core.exceptions import http_409
 from app.core.security import hash_password
 from app.db.enums import UserRole
-from app.db.tables import Department, MemoTemplate, User
+from app.db.tables import Department, Memo, MemoTemplate, User
 from app.schemas import (
     DepartmentIn,
     DepartmentOut,
@@ -23,9 +23,24 @@ router = APIRouter(tags=["Администрирование"])
 # ─── шаблоны ─────────────────────────────────────────────────────────────────
 @router.get("/templates", response_model=list[TemplateOut])
 async def list_templates(session: SessionDep, user: CurrentUser) -> list[MemoTemplate]:
-    """Доступно всем: автор выбирает шаблон при создании записки."""
+    """
+    Доступно всем: автор выбирает шаблон при создании записки.
+
+    Сначала самые востребованные — по числу записок, созданных по шаблону
+    (черновики тоже считаются: человек этот шаблон искал). При равенстве —
+    порядок заведения, как в seed.
+    """
+    usage = (
+        select(Memo.template_id, func.count(Memo.id).label("uses"))
+        .where(Memo.template_id.is_not(None))
+        .group_by(Memo.template_id)
+        .subquery()
+    )
     rows = await session.execute(
-        select(MemoTemplate).where(MemoTemplate.is_active.is_(True)).order_by(MemoTemplate.id)
+        select(MemoTemplate)
+        .outerjoin(usage, usage.c.template_id == MemoTemplate.id)
+        .where(MemoTemplate.is_active.is_(True))
+        .order_by(func.coalesce(usage.c.uses, 0).desc(), MemoTemplate.id)
     )
     return list(rows.scalars().all())
 

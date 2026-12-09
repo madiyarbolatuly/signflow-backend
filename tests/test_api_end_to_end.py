@@ -545,3 +545,28 @@ async def test_childcare_leave_needs_the_birth_certificate(api):
     assert up.status_code == 201
     resp = await client.post(f"{PREFIX}/memos/{memo['id']}/submit", headers=headers, json=ROUTE)
     assert resp.status_code == 200, resp.text
+
+
+async def test_templates_are_listed_most_used_first(api):
+    """В списке при создании записки сначала востребованные шаблоны; при
+    равном числе записок — порядок seed."""
+    from sqlalchemy import select
+
+    from app.db.tables import Memo, MemoTemplate
+    from app.scripts.seed import apply_templates
+
+    client, maker = api
+    async with maker() as s:
+        await apply_templates(s)
+        author = (await s.execute(select(User))).scalar_one()
+        ids = {t.code: t.id for t in (await s.execute(select(MemoTemplate))).scalars()}
+        for code, n in (("advance", 3), ("dismissal", 1)):
+            for i in range(n):
+                s.add(Memo(author_id=author.id, template_id=ids[code], title=f"{code} {i}"))
+        s.add(Memo(author_id=author.id, template_id=None, title="без шаблона"))
+        await s.commit()
+
+    headers = await _login(client, "author@example.com", "verysecret123")
+    codes = [t["code"] for t in
+             (await client.get(f"{PREFIX}/admin/templates", headers=headers)).json()]
+    assert codes[:4] == ["advance", "dismissal", "hiring", "annual_leave"]
