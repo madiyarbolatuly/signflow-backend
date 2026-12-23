@@ -9,7 +9,7 @@ from app.services import mail
 def sent(monkeypatch):
     """Вместо настоящего SMTP — запись того, что ушло бы."""
     out: list[str] = []
-    monkeypatch.setattr(mail, "_send_sync", lambda to, subject, body: out.append(to))
+    monkeypatch.setattr(mail, "_send_sync", lambda to, subject, body, files=(): out.append(to))
     monkeypatch.setattr(mail.settings, "smtp_server", "smtp.example.com")
     monkeypatch.setattr(mail.settings, "mail_dry_run", False)
     return out

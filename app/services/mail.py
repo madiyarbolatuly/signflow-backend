@@ -26,12 +26,16 @@ _ATTEMPTS = 3
 _BACKOFF_STEP = 2
 
 
-def _send_sync(to: str, subject: str, body: str) -> None:
+def _send_sync(
+    to: str, subject: str, body: str, files: tuple[tuple[str, bytes], ...] = ()
+) -> None:
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = settings.mail_from
     message["To"] = to
     message.set_content(body)
+    for name, data in files:
+        message.add_attachment(data, maintype="application", subtype="pdf", filename=name)
 
     context = ssl.create_default_context()
     # Порт 465 — шифрование с первого байта (SMTPS); 587 и прочие —
@@ -53,7 +57,9 @@ def _send_sync(to: str, subject: str, body: str) -> None:
         server.send_message(message)
 
 
-async def send_one(to: str, subject: str, body: str) -> bool:
+async def send_one(
+    to: str, subject: str, body: str, files: tuple[tuple[str, bytes], ...] = ()
+) -> bool:
     """
     Отправляет одно письмо. Возвращает признак успеха, исключение не бросает.
 
@@ -82,7 +88,7 @@ async def send_one(to: str, subject: str, body: str) -> bool:
         try:
             # Блокирующий smtplib уводится с цикла событий, иначе он
             # останавливает обработку всех остальных запросов.
-            await asyncio.to_thread(_send_sync, to, subject, body)
+            await asyncio.to_thread(_send_sync, to, subject, body, files)
             logger.info("ПОЧТА отправлено → %s: %s", to, subject)
             return True
         except Exception as exc:  # noqa: BLE001 — журналируем любую причину
@@ -130,4 +136,4 @@ async def send_outbox(items: list[OutboxItem], *, author_email: str | None = Non
     """
     for item in items:
         to = item.to or (author_email or "")
-        await send_one(to, item.subject, item.body)
+        await send_one(to, item.subject, item.body, item.files)

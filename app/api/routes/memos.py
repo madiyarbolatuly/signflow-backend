@@ -22,10 +22,12 @@ from app.db.tables import (
     Company,
     Department,
     Memo,
+    MemoExecutor,
     MemoTemplate,
     User,
 )
 from app.schemas import (
+    AssignedMemoOut,
     AttachmentOut,
     DecidedMemoOut,
     DecisionRequest,
@@ -38,7 +40,7 @@ from app.schemas import (
     RenderRequest,
     SubmitRequest,
 )
-from app.services import approval, companies, documents, storage
+from app.services import approval, companies, documents, executors, storage
 from app.services.formatting import body_errors, compose_document, preview_fields
 from app.services.mail import send_outbox
 
@@ -196,6 +198,11 @@ async def submit_memo(
     ]
     route = await approval.build_route(session, memo=memo, spec=spec)
     outbox = approval.collect_outbox(route)
+    await executors.assign(
+        session,
+        memo=memo,
+        people=[p.model_dump(exclude_none=True) for p in data.executors],
+    )
 
     # Файл и его хеш нужны до первой подписи: подпись сохраняет хеш того,
     # что подписывали.
@@ -344,6 +351,24 @@ async def decided(session: SessionDep, user: CurrentUser) -> list[dict]:
     return list(latest.values())
 
 
+@router.get("/assigned", response_model=list[AssignedMemoOut])
+async def assigned(session: SessionDep, user: CurrentUser) -> list[dict]:
+    """«На исполнение» — согласованные записки, где сотрудник исполнитель."""
+    rows = await session.execute(
+        select(Memo, User.full_name)
+        .join(User, User.id == Memo.author_id)
+        .join(MemoExecutor, MemoExecutor.memo_id == Memo.id)
+        .where(executors.addressed_to(user))
+        .where(Memo.status == MemoStatus.approved)
+        .where(Memo.deleted_at.is_(None))
+        .order_by(Memo.completed_at.desc(), Memo.id.desc())
+    )
+    return [
+        {**MemoOut.model_validate(memo).model_dump(), "author_name": author_name}
+        for memo, author_name in rows.unique().all()
+    ]
+
+
 async def _memo_detail(session, memo_id: int) -> Memo:
     memo = (
         await session.execute(
@@ -383,6 +408,16 @@ async def _authorized_memo(session, memo_id: int, user: User) -> Memo:
                 .limit(1)
             )
         ).scalar_one_or_none()
+        # Исполнитель видит записку, только когда она согласована.
+        if participates is None and memo.status == MemoStatus.approved:
+            participates = (
+                await session.execute(
+                    select(MemoExecutor.id)
+                    .where(MemoExecutor.memo_id == memo_id)
+                    .where(executors.addressed_to(user))
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
         if participates is None:
             raise http_403("Нет доступа к этой служебной записке")
 
@@ -397,6 +432,7 @@ async def _detail_payload(session, memo: Memo) -> dict:
     return {
         **{c.name: getattr(memo, c.name) for c in Memo.__table__.columns},
         "route": memo.route,
+        "executors": await executors.of(session, memo.id),
         "fields": await documents.labeled_body(session, memo),
         "author_name": author.full_name if author else None,
         "author_position": author.position if author else None,
@@ -450,10 +486,11 @@ async def decide_step(
         )
     ).scalar_one_or_none()
 
-    background.add_task(send_outbox, result.outbox, author_email=author_email)
-
     if result.memo_status in (MemoStatus.approved, MemoStatus.rejected):
         await documents.finalize_memo_pdf(session, result.memo_id)
+        result.outbox += await executors.letters(session, result.memo_id)
+
+    background.add_task(send_outbox, result.outbox, author_email=author_email)
 
     group = (
         await session.execute(

@@ -64,6 +64,8 @@ class OutboxItem:
     to: str
     subject: str
     body: str
+    #: Вложения PDF: имя файла и содержимое.
+    files: tuple[tuple[str, bytes], ...] = ()
 
 
 @dataclass
@@ -167,7 +169,7 @@ async def next_number(session: AsyncSession) -> str:
 
 
 # ─── построение маршрута ─────────────────────────────────────────────────────
-async def _signer_disabled(
+async def signer_disabled(
     session: AsyncSession, user_id: str | None, email: str
 ) -> bool:
     """
@@ -243,7 +245,7 @@ async def build_route(
                     f"ни адрес почты"
                 )
             # Ссылка отключённого не работает, и маршрут остановился бы на нём.
-            if await _signer_disabled(session, user.id if user else None, email):
+            if await signer_disabled(session, user.id if user else None, email):
                 raise http_400(
                     f"Уровень {order_no}: учётная запись {email} отключена — "
                     f"выберите другого согласующего"
@@ -767,7 +769,7 @@ async def resolve_sign_token(session: AsyncSession, token: str) -> ApprovalStep:
     if step.status != StepStatus.active:
         raise http_410(_step_refusal(step, await _route_status_of(session, step)))
 
-    if await _signer_disabled(session, step.signer_user_id, step.signer_email):
+    if await signer_disabled(session, step.signer_user_id, step.signer_email):
         raise http_410("Учётная запись отключена — подписать документ по этой ссылке нельзя")
 
     expires = _as_aware(step.token_expires_at)

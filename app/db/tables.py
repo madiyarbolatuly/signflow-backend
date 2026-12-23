@@ -258,6 +258,34 @@ class Attachment(Base):
     __table_args__ = (Index("ix_attachments_memo", "memo_id"),)
 
 
+class MemoExecutor(Base):
+    """
+    Исполнитель: не подписывает, но получает согласованный документ.
+
+    Отдельно от маршрута, а не шагом с особым признаком: шаг — это решение,
+    которого ждёт согласование, а исполнителя не ждёт никто.
+    """
+
+    __tablename__ = "memo_executors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    memo_id: Mapped[int] = mapped_column(
+        BigIntPK, ForeignKey("memos.id", ondelete="CASCADE"), nullable=False
+    )
+    #: NULL — человек указан адресом и учётной записи не имеет.
+    user_id: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("users.id"), nullable=True
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    position: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("memo_id", "email", name="uq_memo_executors_memo_email"),
+        Index("ix_memo_executors_email", "email"),
+    )
+
+
 # ─── маршрут согласования ────────────────────────────────────────────────────
 class ApprovalRoute(Base):
     __tablename__ = "approval_routes"

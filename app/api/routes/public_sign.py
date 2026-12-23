@@ -20,7 +20,7 @@ from app.core.exceptions import http_404
 from app.db.enums import MemoStatus, SignMethod
 from app.db.tables import ApprovalGroup, ApprovalRoute, Attachment, Memo, User
 from app.schemas import PublicAttachmentOut, PublicDecisionRequest, PublicMemoOut
-from app.services import approval, documents, storage
+from app.services import approval, documents, executors, storage
 from app.services.mail import send_outbox
 
 router = APIRouter(tags=["Подписание по ссылке"])
@@ -163,6 +163,7 @@ async def decide_by_link(
 
     if result.memo_status in (MemoStatus.approved, MemoStatus.rejected):
         await documents.finalize_memo_pdf(session, result.memo_id)
+        result.outbox += await executors.letters(session, result.memo_id)
 
     background.add_task(send_outbox, result.outbox, author_email=author.email)
 

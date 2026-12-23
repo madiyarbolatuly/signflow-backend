@@ -138,6 +138,8 @@ class LevelSpec(BaseModel):
 
 class SubmitRequest(BaseModel):
     route: list[LevelSpec] = Field(min_length=1)
+    #: Кому отправить документ после согласования: не подписывают.
+    executors: list[SignerSpec] = Field(default_factory=list, max_length=20)
 
 
 class DecisionRequest(BaseModel):
@@ -218,6 +220,20 @@ class DecidedMemoOut(MemoOut):
     decided_at: Moment
 
 
+class AssignedMemoOut(MemoOut):
+    """Согласованная записка, которую передали сотруднику на исполнение."""
+
+    author_name: str
+
+
+class ExecutorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    email: EmailStr
+    name: str | None = None
+    position: str | None = None
+
+
 class BodyField(BaseModel):
     """Поле записки вместе с подписью из схемы шаблона."""
 
@@ -295,6 +311,7 @@ class RenderOut(BaseModel):
 
 class MemoDetailOut(MemoOut):
     route: RouteOut | None = None
+    executors: list[ExecutorOut] = Field(default_factory=list)
     #: Нужны листу предпросмотра: в документе стоит подпись автора, а не
     #: его идентификатор.
     author_name: str | None = None
