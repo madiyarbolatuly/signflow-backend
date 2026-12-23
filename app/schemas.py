@@ -182,6 +182,17 @@ class MemoRegistryOut(MemoOut):
     company: str | None = None
     template_title: str | None = None
 
+
+class DecidedMemoOut(MemoOut):
+    """Записка, по которой сотрудник уже принял решение: чья она и что он
+    решил. Статус самой записки может быть другим — после его согласия её
+    ещё рассматривают остальные."""
+
+    author_name: str
+    decision: str
+    decided_at: Moment
+
+
 class BodyField(BaseModel):
     """Поле записки вместе с подписью из схемы шаблона."""
 

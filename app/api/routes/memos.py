@@ -27,6 +27,7 @@ from app.db.tables import (
 )
 from app.schemas import (
     AttachmentOut,
+    DecidedMemoOut,
     DecisionRequest,
     MemoCreate,
     MemoDetailOut,
@@ -300,6 +301,47 @@ async def incoming(session: SessionDep, user: CurrentUser) -> list[Memo]:
         .order_by(Memo.submitted_at.desc())
     )
     return list(rows.scalars().unique().all())
+
+
+@router.get("/decided", response_model=list[DecidedMemoOut])
+async def decided(session: SessionDep, user: CurrentUser) -> list[dict]:
+    """
+    «Рассмотренные мной» — записки, которые сотрудник согласовал или отклонил.
+
+    Без этого перечня записка пропадала у подписанта сразу после решения:
+    из «Мне на подпись» она уходит, а ссылка из письма гаснет. Решения,
+    принятые по ссылке, тоже здесь — задание ищется и по адресу почты, как
+    в `incoming`. Свежие решения — сверху; подписавший на двух уровнях видит
+    записку один раз, с последним своим решением.
+    """
+    rows = await session.execute(
+        select(Memo, User.full_name, ApprovalStep.status, ApprovalStep.decided_at)
+        .join(User, User.id == Memo.author_id)
+        .join(ApprovalRoute, ApprovalRoute.memo_id == Memo.id)
+        .join(ApprovalGroup, ApprovalGroup.route_id == ApprovalRoute.id)
+        .join(ApprovalStep, ApprovalStep.group_id == ApprovalGroup.id)
+        .where(ApprovalStep.status.in_((StepStatus.approved, StepStatus.rejected)))
+        .where(
+            or_(
+                ApprovalStep.signer_user_id == user.id,
+                ApprovalStep.signer_email == user.email,
+            )
+        )
+        .where(Memo.deleted_at.is_(None))
+        .order_by(ApprovalStep.decided_at.desc(), ApprovalStep.id.desc())
+    )
+    latest: dict[int, dict] = {}
+    for memo, author_name, decision, decided_at in rows.all():
+        latest.setdefault(
+            memo.id,
+            {
+                **MemoOut.model_validate(memo).model_dump(),
+                "author_name": author_name,
+                "decision": decision,
+                "decided_at": decided_at,
+            },
+        )
+    return list(latest.values())
 
 
 async def _memo_detail(session, memo_id: int) -> Memo:

@@ -663,3 +663,88 @@ async def test_only_admin_deletes_and_memo_disappears_everywhere(api):
     async with maker() as s:
         row = (await s.execute(select(Memo).where(Memo.id == memo_id))).scalar_one()
         assert row.deleted_at is not None
+
+
+# ─── рассмотренные мной ──────────────────────────────────────────────────────
+async def test_signer_keeps_the_memo_after_deciding_by_link(api):
+    """Решив по ссылке, подписант находит записку у себя в системе: сначала
+    ещё на согласовании у других, потом завершённую, с итоговым PDF. Тот, кто
+    решения не принимал, и сам автор её в этом перечне не видят."""
+    from sqlalchemy import select
+
+    client, maker = api
+    async with maker() as s:
+        for email in ("boss@example.com", "chief@example.com"):
+            s.add(User(email=email, full_name=email, role=UserRole.approver,
+                       password_hash=hash_password("signersecret1")))
+        await s.commit()
+
+    author = await _login(client, "author@example.com", "verysecret123")
+    boss = await _login(client, "boss@example.com", "signersecret1")
+    chief = await _login(client, "chief@example.com", "signersecret1")
+
+    async def decided(headers):
+        resp = await client.get(f"{PREFIX}/memos/decided", headers=headers)
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    async def sign(email, approve=True, comment=None):
+        async with maker() as s:
+            token = (await s.execute(
+                select(ApprovalStep.action_token).where(ApprovalStep.signer_email == email)
+            )).scalar_one()
+        resp = await client.post(f"{PREFIX}/public/sign/{token}/decide",
+                                 json={"approve": approve, "comment": comment})
+        assert resp.status_code == 200, resp.text
+
+    memo_id = (await client.post(
+        f"{PREFIX}/memos", headers=author, json={"title": "Об обучении"})).json()["id"]
+    resp = await client.post(
+        f"{PREFIX}/memos/{memo_id}/submit",
+        headers=author,
+        json={"route": [
+            {"policy": "all", "signers": [{"email": "boss@example.com"}]},
+            {"policy": "all", "signers": [{"email": "chief@example.com"}]},
+        ]},
+    )
+    assert resp.status_code == 200, resp.text
+    assert await decided(boss) == [], "решения ещё нет"
+
+    await sign("boss@example.com")
+    [row] = await decided(boss)
+    assert (row["id"], row["decision"], row["status"]) == (memo_id, "approved", "in_review")
+    assert row["author_name"] == "Автор Служебки" and row["decided_at"]
+    assert await decided(chief) == [], "его очередь только наступила"
+
+    await sign("chief@example.com", approve=False, comment="Нет бюджета")
+    assert (await decided(boss))[0]["status"] == "rejected"
+    assert (await decided(boss))[0]["decision"] == "approved", "своё решение, а не итог"
+    assert (await decided(chief))[0]["decision"] == "rejected"
+    assert await decided(author) == []
+
+    pdf = await client.get(f"{PREFIX}/memos/{memo_id}/pdf", headers=boss)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+
+
+async def test_decided_lists_a_memo_once_when_signed_on_two_levels(api):
+    client, maker = api
+    async with maker() as s:
+        s.add(User(email="boss@example.com", full_name="Начальник",
+                   role=UserRole.approver, password_hash=hash_password("signersecret1")))
+        await s.commit()
+    author = await _login(client, "author@example.com", "verysecret123")
+    boss = await _login(client, "boss@example.com", "signersecret1")
+
+    memo_id = (await client.post(
+        f"{PREFIX}/memos", headers=author, json={"title": "Дважды"})).json()["id"]
+    level = {"policy": "all", "signers": [{"email": "boss@example.com"}]}
+    submitted = await client.post(f"{PREFIX}/memos/{memo_id}/submit", headers=author,
+                                  json={"route": [level, level]})
+    assert submitted.status_code == 200, submitted.text
+    for group in submitted.json()["route"]["groups"]:
+        resp = await client.post(f"{PREFIX}/memos/steps/{group['steps'][0]['id']}/decide",
+                                 headers=boss, json={"approve": True})
+        assert resp.status_code == 200, resp.text
+
+    rows = (await client.get(f"{PREFIX}/memos/decided", headers=boss)).json()
+    assert [r["id"] for r in rows] == [memo_id]
