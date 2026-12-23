@@ -437,6 +437,75 @@ def _letter_flowables(*, memo, document: dict, st: dict) -> list:
     return flow
 
 
+# ─── обходной лист ───────────────────────────────────────────────────────────
+def _checklist_flowables(*, memo, document: dict, st: dict) -> list:
+    """
+    Обходной лист по бланку: сведения о работнике, таблица отделов, под ней
+    примечания и подпись работника. Кегль таблицы мельче, чем в листе
+    согласования: обходной лист с подписями всех отделов должен оставаться
+    на одной странице, как бумажный.
+    """
+    flow: list = []
+    if document.get("letterhead"):
+        flow += [_letterhead(document["letterhead"], st), Spacer(1, 5 * mm)]
+    flow.append(Paragraph(_text(document["doc_title"]), st["title"]))
+    if memo.number:
+        flow.append(Paragraph(
+            f"рег. № {_text(memo.number)} от {_doc_date(memo)}", st["subtitle"]
+        ))
+    flow.append(Spacer(1, 4 * mm))
+    for field in document["header_fields"]:
+        flow.append(Paragraph(
+            f"<b>{_text(field['label'])}:</b> {_text(field['display'])}", st["text"]
+        ))
+    flow.append(Spacer(1, 3 * mm))
+    centered = ParagraphStyle("SfSmallC", parent=st["small"], alignment=TA_CENTER)
+
+    head = ["№", "Отдел", "Ответственное лицо", "Что сдаем / проверяем",
+            "Отметка о сдаче", "Подпись / дата"]
+    rows = [[Paragraph(h, st["cell_bold"]) for h in head]]
+    for number, row in enumerate(document["checklist"], start=1):
+        # «Сдано: ноутбук принят» — пояснение с новой строки: столбец узкий.
+        mark = _text(row["mark"]).replace(": ", ":<br/>", 1) if row["mark"] else ""
+        rows.append([
+            Paragraph(str(number), centered),
+            Paragraph(_text(row["department"]), st["small"]),
+            Paragraph(_text(row["person"]), st["small"]),
+            Paragraph("<br/>".join(_text(line) for line in row["items"]), st["small"]),
+            Paragraph(f"<b>{mark}</b>" if row["status"] == "rejected" else mark, st["small"]),
+            Paragraph(
+                f"<font color='#1F3F8C'>подписано ПЭП</font><br/>"
+                f"{_text(row['signed_at']).replace(' ', '<br/>')}"
+                if row["signed_at"] else "",
+                centered,
+            ),
+        ])
+    table = Table(
+        rows,
+        colWidths=[7 * mm, 33 * mm, 28 * mm, 45 * mm, 26 * mm, 26 * mm],  # = 165 мм
+        repeatRows=1,
+    )
+    table.setStyle(_grid_style())
+    flow += [table, Spacer(1, 4 * mm)]
+
+    for text in document["paragraphs"]:
+        flow += [Paragraph(_text(text), st["text"]), Spacer(1, 1.5 * mm)]
+
+    if document.get("stamp"):
+        signature = _stamp(document["stamp"], st)
+    else:
+        signature = Paragraph(f"____________ / {_text(short_name(document['signer']))}", st["text"])
+    flow += [Spacer(1, 4 * mm), KeepTogether(_plain_table(
+        [
+            [Paragraph("<b>Подпись работника:</b>", st["text"]), signature],
+            [Paragraph(f"Дата: {_text(document['date'])}", st["text"]), ""],
+        ],
+        [CONTENT_WIDTH - 72 * mm, 72 * mm],
+        [("SPAN", (1, 0), (1, 1))],
+    ))]
+    return flow
+
+
 # ─── записка без текста шаблона: таблица полей ──────────────────────────────
 def _memo_flowables(*, memo, author, template_schema: dict | None, st: dict) -> list:
     flow = [
@@ -685,6 +754,8 @@ def render(
 
     if document and document.get("kind") == "letter":
         flow = _letter_flowables(memo=memo, document=document, st=st)
+    elif document and document.get("kind") == "checklist":
+        flow = _checklist_flowables(memo=memo, document=document, st=st)
     else:
         flow = _memo_flowables(memo=memo, author=author, template_schema=template_schema, st=st)
     if sheet_rows:

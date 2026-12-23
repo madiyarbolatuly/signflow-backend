@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import file_digest
 from app.db.enums import MemoStatus
 from app.db.tables import ApprovalGroup, ApprovalRoute, ApprovalStep, Memo, MemoTemplate, User
-from app.services import companies, pdf, storage
+from app.services import checklist, companies, pdf, storage
 from app.services.formatting import compose_document, label_fields
 
 
@@ -65,7 +65,15 @@ async def labeled_body(session: AsyncSession, memo: Memo) -> list[dict]:
     Сама подстановка живёт в `formatting.label_fields` — ту же функцию
     вызывает генератор PDF, поэтому документ и экран не расходятся.
     """
-    return label_fields(memo.body, await _template_schema(session, memo))
+    schema = await _template_schema(session, memo)
+    return label_fields(await checklist.with_names(session, memo.body, schema), schema)
+
+
+async def public_body(session: AsyncSession, memo: Memo) -> dict:
+    """Тело записки для страницы подписания: ФИО вместо идентификаторов."""
+    return await checklist.with_names(
+        session, memo.body, await _template_schema(session, memo)
+    )
 
 
 async def memo_document(session: AsyncSession, memo: Memo) -> dict | None:
@@ -82,13 +90,14 @@ async def memo_document(session: AsyncSession, memo: Memo) -> dict | None:
     return compose_document(
         schema=template.body_schema,
         text_template=template.text_template,
-        body=memo.body,
+        body=await checklist.with_names(session, memo.body, template.body_schema),
         addressee=memo.addressee,
         author_name=author.full_name if author else None,
         author_position=author.position if author else None,
         dated=memo.submitted_at or memo.created_at,
         submitted_at=memo.submitted_at,
         company=companies.as_dict(await companies.get(session, memo.company_id)),
+        marks=await checklist.marks(session, memo, template.body_schema),
     )
 
 

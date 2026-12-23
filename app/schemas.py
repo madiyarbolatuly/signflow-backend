@@ -276,6 +276,17 @@ class DocumentLetterhead(BaseModel):
     font: str = "serif"
 
 
+class DocumentChecklistRow(BaseModel):
+    """Строка обходного листа; отметка и подпись — из решения в маршруте."""
+
+    department: str
+    person: str
+    items: list[str]
+    status: str | None = None
+    mark: str = ""
+    signed_at: str = ""
+
+
 class DocumentOut(BaseModel):
     """
     Документ в виде бумажного бланка — то же, что печатается в PDF.
@@ -291,6 +302,8 @@ class DocumentOut(BaseModel):
     header_fields: list[DocumentHeaderField]
     doc_title: str
     paragraphs: list[str]
+    #: Только у обходного листа (`kind == "checklist"`).
+    checklist: list[DocumentChecklistRow] = Field(default_factory=list)
     date: str
     signer: str
     stamp: DocumentStamp | None = None

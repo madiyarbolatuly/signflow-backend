@@ -325,6 +325,7 @@ def compose_document(
     dated: datetime | date | None,
     submitted_at: datetime | None = None,
     company: dict | None = None,
+    marks: dict[str, dict] | None = None,
 ) -> dict | None:
     """
     Документ в виде, повторяющем бумажный бланк компании.
@@ -399,8 +400,20 @@ def compose_document(
             "zone": timezone_label(),
         }
 
+    rows = _checklist_rows(schema, body, marks or {})
+    if rows:
+        # Обходной лист: заявителем и адресатом его не открывают, вместо
+        # этого — строки «ФИО», «Должность» под названием.
+        header_fields = [
+            {"label": "ФИО работника", "display": (author_name or "").strip() or GAP},
+            {"label": "Должность", "display": (author_position or "").strip() or GAP},
+            *header_fields,
+        ]
+        addressee_lines, sender = [], []
+
     return {
-        "kind": "letter",
+        "kind": "checklist" if rows else "letter",
+        "checklist": rows,
         "letterhead": letterhead,
         "addressee": addressee_lines,
         "sender": sender,
@@ -418,6 +431,36 @@ def compose_document(
         "signer": (author_name or "").strip(),
         "stamp": stamp,
     }
+
+
+def _checklist_rows(schema: dict, body: dict, marks: dict[str, dict]) -> list[dict]:
+    """
+    Строки обходного листа: отдел, ответственный, что сдаётся, отметка.
+
+    В `body` на месте ответственных уже ФИО. `marks` — их решения по имени
+    поля; пока решения нет, отметка и подпись пустые, как на бланке.
+    """
+    labels = {f["name"]: f.get("label") or f["name"] for f in schema.get("fields", [])}
+    rows = []
+    for row in schema.get("checklist") or []:
+        mark = marks.get(row["field"]) or {}
+        status, comment = mark.get("status"), (mark.get("comment") or "").strip()
+        text = {"approved": "Сдано", "rejected": "Не сдано"}.get(status, "")
+        decided = to_local(mark.get("decided_at")) if text else None
+        # Столбец узкий: инициалы не должны отрываться друг от друга.
+        surname, _, initials = short_name(body.get(row["field"])).partition(" ")
+        person = f"{surname} {initials.replace(' ', chr(0xA0))}".strip()
+        rows.append(
+            {
+                "department": labels.get(row["field"], row["field"]),
+                "person": person or GAP,
+                "items": render_text(row["items"], body, schema),
+                "status": status if text else None,
+                "mark": f"{text}: {comment}" if text and comment else text,
+                "signed_at": decided.strftime("%d.%m.%Y %H:%M") if decided else "",
+            }
+        )
+    return rows
 
 
 def field_error(field: dict, value) -> str | None:

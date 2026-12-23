@@ -60,7 +60,7 @@ async def open_for_signing(token: str, session: SessionDep) -> PublicMemoOut:
     return PublicMemoOut(
         number=memo.number,
         title=memo.title,
-        body=memo.body,
+        body=await documents.public_body(session, memo),
         author_name=author.full_name,
         author_position=author.position,
         created_at=memo.created_at,

@@ -40,7 +40,7 @@ from app.schemas import (
     RenderRequest,
     SubmitRequest,
 )
-from app.services import approval, companies, documents, executors, storage
+from app.services import approval, checklist, companies, documents, executors, storage
 from app.services.formatting import body_errors, compose_document, preview_fields
 from app.services.mail import send_outbox
 
@@ -149,12 +149,13 @@ async def render_preview(
     company = await _pick_company(session, data.company_id, user)
 
     schema = template.body_schema if template else None
+    body = await checklist.with_names(session, data.body, schema)
     return {
-        "fields": preview_fields(data.body, schema),
+        "fields": preview_fields(body, schema),
         "document": compose_document(
             schema=schema,
             text_template=template.text_template if template else None,
-            body=data.body,
+            body=body,
             addressee=data.addressee,
             author_name=user.full_name,
             author_position=user.position,
@@ -162,6 +163,17 @@ async def render_preview(
             company=companies.as_dict(company),
         ),
     }
+
+
+@router.get("/suggested-signers", response_model=dict[str, str])
+async def suggested_signers(
+    template_id: int, session: SessionDep, user: CurrentUser, company_id: int | None = None
+) -> dict[str, str]:
+    """Ответственные из прошлого обходного листа: имя поля → сотрудник."""
+    template = await _load_template(session, template_id)
+    return await checklist.suggest(
+        session, template_id=template.id, schema=template.body_schema, company_id=company_id
+    )
 
 
 @router.post("/{memo_id}/submit", response_model=MemoDetailOut)
@@ -196,6 +208,7 @@ async def submit_memo(
         }
         for level in data.route
     ]
+    checklist.check_route(memo.body, template.body_schema if template else None, spec)
     route = await approval.build_route(session, memo=memo, spec=spec)
     outbox = approval.collect_outbox(route)
     await executors.assign(

@@ -42,6 +42,18 @@ SAMPLE = {
     "day_mode": "неполной",
     "text": "Прошу рассмотреть возможность приобретения печатей.\nПрошу выделить средства.",
     "items": "ноутбук Lenovo, инв. № 0042",
+    # Обходной лист: на месте идентификаторов сотрудников уже ФИО.
+    "resp_manager": "Руководителев Рустам Маратович",
+    "resp_it": "Айтишников Иван Иванович",
+    "resp_legal": "Юристова Анна Олеговна",
+    "resp_accounting": "Бухгалтерова Ольга Ивановна",
+    "resp_security": "Охранников Олег Петрович",
+    "resp_hr": "Кадрова Алия Сериковна",
+    "laptop_sn": "NB-0042",
+    "monitor_sn": "MN-0042",
+    "system_unit_sn": "SB-0042",
+    "note": "нет",
+    "employee_note": "нет",
 }
 
 #: Компания в том виде, в каком её получает `compose_document`.
@@ -74,7 +86,7 @@ def test_addressee_matches_company_requisites():
 
 def test_templates_from_the_paper_forms():
     assert [t["code"] for t in TEMPLATES] == [
-        "hiring", "annual_leave", "dismissal",
+        "hiring", "annual_leave", "dismissal", "clearance",
         "advance", "salary_account", "deduction_card", "tax_deduction",
         "childcare_leave", "childcare_return", "unpaid_leave",
         "memo_free", "memo_deduction",
@@ -101,7 +113,10 @@ def test_filled_template_has_no_gaps_or_raw_placeholders(template):
 @pytest.mark.parametrize("template", TEMPLATES, ids=lambda t: t["code"])
 def test_every_field_is_required(template):
     """На бланке каждое поле обязательно: заявление без даты не примут."""
-    assert all(f.get("required") for f in template["body_schema"]["fields"])
+    optional = {f["name"] for f in template["body_schema"]["fields"] if not f.get("required")}
+    # В обходном листе серийные номера и примечания заполняют, если есть что.
+    allowed = {"laptop_sn", "monitor_sn", "system_unit_sn", "note", "employee_note"}
+    assert optional == (allowed if template["code"] == "clearance" else set())
 
 
 def test_rendered_texts_read_like_the_paper_forms():

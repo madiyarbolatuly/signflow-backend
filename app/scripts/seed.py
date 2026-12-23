@@ -234,6 +234,55 @@ TEMPLATES = [
         ),
     },
     {
+        # По бланку «Обходной лист». Работник создаёт его сам: ФИО и должность
+        # — автора, его подпись — штамп отправки. Ответственные выбираются из
+        # справочника; фамилий здесь нет намеренно (см. `checklist.suggest`).
+        "code": "clearance",
+        "title": "Обходной лист",
+        "body_schema": {
+            "doc_title": "ОБХОДНОЙ ЛИСТ",
+            "fields": [
+                {"name": "dismissal_date", "label": "Дата увольнения", "type": "date",
+                 "required": True, "placement": "header"},
+                {"name": "resp_manager", "label": "Непосредственный руководитель",
+                 "type": "employee", "required": True, "suggest": False},
+                {"name": "resp_it", "label": "Отдел IT", "type": "employee", "required": True},
+                {"name": "resp_legal", "label": "Юридический отдел", "type": "employee",
+                 "required": True},
+                {"name": "resp_accounting", "label": "Бухгалтерия", "type": "employee",
+                 "required": True},
+                {"name": "resp_security", "label": "Служба Безопасности", "type": "employee",
+                 "required": True},
+                {"name": "resp_hr", "label": "Руководитель отдела кадрового администрирования",
+                 "type": "employee", "required": True},
+                {"name": "laptop_sn", "label": "Ноутбук, с/н", "type": "text"},
+                {"name": "monitor_sn", "label": "Монитор, с/н", "type": "text"},
+                {"name": "system_unit_sn", "label": "Системный блок, с/н", "type": "text"},
+                {"name": "note", "label": "Примечания", "type": "textarea"},
+                {"name": "employee_note", "label": "Примечания работника", "type": "textarea"},
+            ],
+            "checklist": [
+                {"field": "resp_manager",
+                 "items": "Передача клиентов, проектов, доступов, договоров и т. д."},
+                {"field": "resp_it",
+                 "items": "Ноутбук с/н {laptop_sn}\nМонитор с/н {monitor_sn}\n"
+                          "Сист. блок с/н {system_unit_sn}\n"
+                          "Отключение: 1С, почта, ЭЦП, корпоративные чаты"},
+                {"field": "resp_legal", "items": "Доверенности"},
+                {"field": "resp_accounting",
+                 "items": "ОС/ТМЦ (МОЛ), финансовая помощь, авансовые отчеты, долги по "
+                          "бухгалтерскому документу и др."},
+                {"field": "resp_security", "items": "Доступы, задолженность"},
+                {"field": "resp_hr",
+                 "items": "Карта (пропуск), ключи от кабинета, мебели, сейфа. Возмещение "
+                          "стоимости обучения, корпоративный телефон, сим-карта, кадровые "
+                          "документы и др."},
+            ],
+        },
+        # Под таблицей, как на бланке.
+        "text_template": "Примечания: {note}\nПримечания работника: {employee_note}",
+    },
+    {
         "code": "advance",
         "title": "Заявление на аванс",
         "body_schema": {
@@ -416,6 +465,7 @@ TEMPLATE_POPULARITY = [
     "deduction_card",
     "hiring",
     "dismissal",
+    "clearance",
     "tax_deduction",
     "salary_account",
     "childcare_leave",
