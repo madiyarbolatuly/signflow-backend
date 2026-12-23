@@ -216,6 +216,14 @@ class Memo(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    #: Удаление администратором — «мягкое»: записка пропадает из перечней и
+    #: карточек, ссылки на подпись гаснут, но строка, журнал и PDF остаются
+    #: (доказательная база; ошибочное удаление можно отменить).
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_by: Mapped[str | None] = mapped_column(
+        String(26), ForeignKey("users.id"), nullable=True
+    )
+
     author = relationship("User", foreign_keys=[author_id])
     template = relationship("MemoTemplate")
     attachments = relationship("Attachment", back_populates="memo", cascade="all, delete-orphan")

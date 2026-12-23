@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
-from app.core.exceptions import http_400, http_403, http_409, http_410
+from app.core.exceptions import http_400, http_403, http_404, http_409, http_410
 from app.core.security import new_sign_token
 from app.services.formatting import to_local
 from app.db.enums import (
@@ -639,6 +639,23 @@ async def recall(
     if memo.status not in MemoStatus.OPEN:
         raise http_409(f"Нельзя отозвать документ в состоянии «{memo.status}»")
 
+    await _halt_route(session, memo)
+
+    session.add(
+        AuditLog(
+            entity_type="memo",
+            entity_id=str(memo.id),
+            action="recalled",
+            actor=actor,
+            payload={"number": memo.number},
+        )
+    )
+    await session.flush()
+
+
+async def _halt_route(session: AsyncSession, memo: Memo) -> None:
+    """Останавливает маршрут открытой записки: все задания снимаются, ссылки
+    гаснут, записка считается отозванной."""
     route = (
         await session.execute(
             select(ApprovalRoute).where(ApprovalRoute.memo_id == memo.id)
@@ -663,13 +680,31 @@ async def recall(
     memo.status = MemoStatus.recalled
     memo.completed_at = route.completed_at
 
+
+async def delete_memo(session: AsyncSession, *, memo: Memo, actor: str) -> None:
+    """
+    Удаление записки администратором.
+
+    Записка на согласовании сначала останавливается, как при отзыве, —
+    иначе согласующие продолжали бы получать напоминания о документе,
+    которого больше нет. Письма о самом удалении не рассылаются.
+    """
+    if memo.deleted_at is not None:
+        raise http_404("Служебная записка не найдена")
+
+    status_before = memo.status
+    if memo.status in MemoStatus.OPEN:
+        await _halt_route(session, memo)
+
+    memo.deleted_at = _now()
+    memo.deleted_by = actor
     session.add(
         AuditLog(
             entity_type="memo",
             entity_id=str(memo.id),
-            action="recalled",
+            action="deleted",
             actor=actor,
-            payload={"number": memo.number},
+            payload={"number": memo.number, "status": status_before},
         )
     )
     await session.flush()
@@ -693,6 +728,16 @@ async def resolve_sign_token(session: AsyncSession, token: str) -> ApprovalStep:
 
     if step is None:
         raise http_410("Ссылка не найдена")
+    deleted = (
+        await session.execute(
+            select(Memo.deleted_at)
+            .join(ApprovalRoute, ApprovalRoute.memo_id == Memo.id)
+            .join(ApprovalGroup, ApprovalGroup.route_id == ApprovalRoute.id)
+            .where(ApprovalGroup.id == step.group_id)
+        )
+    ).scalar_one_or_none()
+    if deleted is not None:
+        raise http_410("Документ удалён администратором")
     if step.token_used_at is not None:
         raise http_410("Ссылка уже использована: решение по ней принято")
     if step.status != StepStatus.active:

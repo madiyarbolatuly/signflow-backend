@@ -49,7 +49,9 @@ router = APIRouter(tags=["Служебные записки"])
 
 async def _get_own_memo(session, memo_id: int, user: User) -> Memo:
     memo = (
-        await session.execute(select(Memo).where(Memo.id == memo_id))
+        await session.execute(
+            select(Memo).where(Memo.id == memo_id).where(Memo.deleted_at.is_(None))
+        )
     ).scalar_one_or_none()
     if memo is None:
         raise http_404("Служебная записка не найдена")
@@ -212,12 +214,30 @@ async def recall_memo(memo_id: int, session: SessionDep, user: CurrentUser) -> M
     return memo
 
 
+@router.delete("/{memo_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_memo(memo_id: int, session: SessionDep, admin: AdminUser) -> None:
+    """
+    Удалить записку — только администратор.
+
+    Записка исчезает у всех: из перечней, реестра и по прямому адресу;
+    ссылки на подпись перестают работать. Строка, журнал и PDF остаются на
+    сервере — удаление можно отменить.
+    """
+    memo = (
+        await session.execute(select(Memo).where(Memo.id == memo_id))
+    ).scalar_one_or_none()
+    if memo is None:
+        raise http_404("Служебная записка не найдена")
+    await approval.delete_memo(session, memo=memo, actor=admin.id)
+
+
 @router.get("/outgoing", response_model=list[MemoOut])
 async def outgoing(session: SessionDep, user: CurrentUser) -> list[Memo]:
     """«Мои служебные записки»."""
     rows = await session.execute(
         select(Memo)
         .where(Memo.author_id == user.id)
+        .where(Memo.deleted_at.is_(None))
         .order_by(Memo.created_at.desc())
     )
     return list(rows.scalars().all())
@@ -239,6 +259,7 @@ async def registry(session: SessionDep, admin: AdminUser) -> list[dict]:
         .outerjoin(Company, Company.id == Memo.company_id)
         .outerjoin(MemoTemplate, MemoTemplate.id == Memo.template_id)
         .where(Memo.status != MemoStatus.draft)
+        .where(Memo.deleted_at.is_(None))
         .order_by(Memo.submitted_at.desc(), Memo.id.desc())
     )
     return [
@@ -275,6 +296,7 @@ async def incoming(session: SessionDep, user: CurrentUser) -> list[Memo]:
                 ApprovalStep.signer_email == user.email,
             )
         )
+        .where(Memo.deleted_at.is_(None))
         .order_by(Memo.submitted_at.desc())
     )
     return list(rows.scalars().unique().all())
@@ -285,6 +307,7 @@ async def _memo_detail(session, memo_id: int) -> Memo:
         await session.execute(
             select(Memo)
             .where(Memo.id == memo_id)
+            .where(Memo.deleted_at.is_(None))
             .options(
                 selectinload(Memo.route)
                 .selectinload(ApprovalRoute.groups)

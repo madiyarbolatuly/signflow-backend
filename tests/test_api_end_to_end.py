@@ -625,3 +625,41 @@ async def test_registry_is_for_admins_only(api):
     headers = await _login(client, "author@example.com", "verysecret123")
     resp = await client.get(f"{PREFIX}/memos/all", headers=headers)
     assert resp.status_code == 403
+
+
+# ─── удаление записки ────────────────────────────────────────────────────────
+async def test_only_admin_deletes_and_memo_disappears_everywhere(api):
+    from sqlalchemy import select
+
+    from app.db.tables import Memo
+
+    client, maker = api
+    async with maker() as s:
+        s.add(User(email="boss@example.com", full_name="Админ Удаления",
+                   role=UserRole.admin, password_hash=hash_password("adminsecret12")))
+        await s.commit()
+
+    author = await _login(client, "author@example.com", "verysecret123")
+    admin = await _login(client, "boss@example.com", "adminsecret12")
+    memo_id = (await client.post(
+        f"{PREFIX}/memos", headers=author, json={"title": "Лишнее заявление"})).json()["id"]
+
+    # Автор удалить не может — даже свой черновик.
+    resp = await client.delete(f"{PREFIX}/memos/{memo_id}", headers=author)
+    assert resp.status_code == 403
+
+    resp = await client.delete(f"{PREFIX}/memos/{memo_id}", headers=admin)
+    assert resp.status_code == 204, resp.text
+
+    outgoing = (await client.get(f"{PREFIX}/memos/outgoing", headers=author)).json()
+    assert memo_id not in [m["id"] for m in outgoing]
+    for headers in (author, admin):
+        resp = await client.get(f"{PREFIX}/memos/{memo_id}", headers=headers)
+        assert resp.status_code == 404
+    resp = await client.delete(f"{PREFIX}/memos/{memo_id}", headers=admin)
+    assert resp.status_code == 404
+
+    # Строка осталась: удаление можно отменить.
+    async with maker() as s:
+        row = (await s.execute(select(Memo).where(Memo.id == memo_id))).scalar_one()
+        assert row.deleted_at is not None

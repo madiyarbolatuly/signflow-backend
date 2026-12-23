@@ -307,6 +307,41 @@ async def test_decision_after_recall_is_refused(session, memo, author):
     assert err.value.status_code == 409
 
 
+
+# ─── удаление администратором ────────────────────────────────────────────────
+async def test_deleting_open_memo_stops_route_and_kills_links(session, memo):
+    """Записка на согласовании при удалении останавливается: иначе
+    согласующим шли бы напоминания о документе, которого нет."""
+    from app.db.tables import AuditLog
+
+    route = await approval.build_route(
+        session, memo=memo, spec=[_level(GroupPolicy.all_of, "boss@example.com")]
+    )
+    step = (await _steps(session, route.id))[0]
+    token = step.action_token
+
+    await approval.delete_memo(session, memo=memo, actor="admin-id")
+
+    assert memo.deleted_at is not None and memo.deleted_by == "admin-id"
+    assert memo.status == MemoStatus.recalled
+    assert step.status == StepStatus.not_required
+    with pytest.raises(HTTPException) as err:
+        await approval.resolve_sign_token(session, token)
+    assert err.value.status_code == 410
+    assert "удалён" in err.value.detail
+
+    entry = (
+        await session.execute(select(AuditLog).where(AuditLog.action == "deleted"))
+    ).scalar_one()
+    assert entry.actor == "admin-id" and entry.payload["status"] == MemoStatus.in_review
+
+
+async def test_memo_cannot_be_deleted_twice(session, memo):
+    await approval.delete_memo(session, memo=memo, actor="admin-id")
+    with pytest.raises(HTTPException) as err:
+        await approval.delete_memo(session, memo=memo, actor="admin-id")
+    assert err.value.status_code == 404
+
 # ─── построение маршрута: проверки входных данных ────────────────────────────
 async def test_empty_route_is_refused(session, memo):
     with pytest.raises(HTTPException) as err:

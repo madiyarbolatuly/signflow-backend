@@ -35,6 +35,7 @@ async def list_templates(session: SessionDep, user: CurrentUser) -> list[MemoTem
     usage = (
         select(Memo.template_id, func.count(Memo.id).label("uses"))
         .where(Memo.template_id.is_not(None))
+        .where(Memo.deleted_at.is_(None))
         .group_by(Memo.template_id)
         .subquery()
     )
