@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import ClientInfo, CurrentUser, SessionDep
+from app.api.deps import AdminUser, ClientInfo, CurrentUser, SessionDep
 from app.core.exceptions import http_400, http_403, http_404, http_409
 from app.core.security import file_digest
 from app.db.enums import MemoStatus, SignMethod, StepStatus
@@ -20,6 +20,7 @@ from app.db.tables import (
     ApprovalStep,
     Attachment,
     Company,
+    Department,
     Memo,
     MemoTemplate,
     User,
@@ -30,6 +31,7 @@ from app.schemas import (
     MemoCreate,
     MemoDetailOut,
     MemoOut,
+    MemoRegistryOut,
     MemoUpdate,
     RenderOut,
     RenderRequest,
@@ -219,6 +221,36 @@ async def outgoing(session: SessionDep, user: CurrentUser) -> list[Memo]:
         .order_by(Memo.created_at.desc())
     )
     return list(rows.scalars().all())
+
+
+@router.get("/all", response_model=list[MemoRegistryOut])
+async def registry(session: SessionDep, admin: AdminUser) -> list[dict]:
+    """
+    Реестр всех записок всех компаний — для администратора.
+
+    Черновиков в нём нет: пока записку не отправили, это рабочий набросок
+    автора, а не документ, и показывать его другим незачем. Новые — сверху,
+    по дате отправки.
+    """
+    rows = await session.execute(
+        select(Memo, User, Department.name, Company.short_name, MemoTemplate.title)
+        .join(User, User.id == Memo.author_id)
+        .outerjoin(Department, Department.id == User.department_id)
+        .outerjoin(Company, Company.id == Memo.company_id)
+        .outerjoin(MemoTemplate, MemoTemplate.id == Memo.template_id)
+        .where(Memo.status != MemoStatus.draft)
+        .order_by(Memo.submitted_at.desc(), Memo.id.desc())
+    )
+    return [
+        {
+            **MemoOut.model_validate(memo).model_dump(),
+            "author_name": author.full_name,
+            "author_department": department,
+            "company": company,
+            "template_title": template_title,
+        }
+        for memo, author, department, company, template_title in rows.all()
+    ]
 
 
 @router.get("/incoming", response_model=list[MemoOut])

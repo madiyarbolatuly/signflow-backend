@@ -571,3 +571,57 @@ async def test_templates_are_listed_most_used_first(api):
     codes = [t["code"] for t in
              (await client.get(f"{PREFIX}/admin/templates", headers=headers)).json()]
     assert codes[:4] == ["advance", "dismissal", "memo_free", "annual_leave"]
+
+
+# ─── реестр всех записок ─────────────────────────────────────────────────────
+async def test_admin_registry_lists_every_sent_memo(api):
+    """Администратор видит отправленные записки всех сотрудников с автором,
+    отделом, компанией и шаблоном; черновиков в реестре нет; новые сверху."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+
+    from app.db.enums import MemoStatus
+    from app.db.tables import Company, Department, Memo, MemoTemplate
+
+    client, maker = api
+    templates = await _seed_company_and_templates(maker, department="Бухгалтерия (AISG)")
+    async with maker() as s:
+        s.add(User(email="boss@example.com", full_name="Админ Реестра",
+                   role=UserRole.admin, password_hash=hash_password("adminsecret12")))
+        author = (await s.execute(
+            select(User).where(User.email == "author@example.com"))).scalar_one()
+        company = (await s.execute(select(Company).limit(1))).scalar_one()
+        jan, feb = (datetime(2026, m, 1, tzinfo=timezone.utc) for m in (1, 2))
+        s.add_all([
+            Memo(author_id=author.id, title="Старая", status=MemoStatus.approved,
+                 number="1", submitted_at=jan, template_id=templates["advance"],
+                 company_id=company.id),
+            Memo(author_id=author.id, title="Новая", status=MemoStatus.in_review,
+                 number="2", submitted_at=feb),
+            Memo(author_id=author.id, title="Черновик", status=MemoStatus.draft),
+        ])
+        await s.commit()
+        advance_title = (await s.execute(
+            select(MemoTemplate.title).where(MemoTemplate.code == "advance"))).scalar_one()
+        department = (await s.execute(select(Department.name))).scalar_one()
+
+    admin = await _login(client, "boss@example.com", "adminsecret12")
+    resp = await client.get(f"{PREFIX}/memos/all", headers=admin)
+    assert resp.status_code == 200, resp.text
+    rows = resp.json()
+
+    assert [r["title"] for r in rows] == ["Новая", "Старая"]
+    old = rows[1]
+    assert old["author_name"] == "Автор Служебки"
+    assert old["author_department"] == department
+    assert old["company"] == company.short_name
+    assert old["template_title"] == advance_title
+    assert rows[0]["company"] is None and rows[0]["template_title"] is None
+
+
+async def test_registry_is_for_admins_only(api):
+    client, _ = api
+    headers = await _login(client, "author@example.com", "verysecret123")
+    resp = await client.get(f"{PREFIX}/memos/all", headers=headers)
+    assert resp.status_code == 403

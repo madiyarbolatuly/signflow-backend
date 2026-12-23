@@ -171,6 +171,17 @@ class MemoOut(BaseModel):
     completed_at: Moment | None = None
 
 
+
+class MemoRegistryOut(MemoOut):
+    """Строка общего реестра записок для администратора: к записке — кто её
+    автор, на чьём бланке и по какому шаблону, чтобы реестр можно было
+    искать и фильтровать без запроса на каждую строку."""
+
+    author_name: str
+    author_department: str | None = None
+    company: str | None = None
+    template_title: str | None = None
+
 class BodyField(BaseModel):
     """Поле записки вместе с подписью из схемы шаблона."""
 
