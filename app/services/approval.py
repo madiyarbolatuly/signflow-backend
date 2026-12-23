@@ -19,7 +19,7 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -167,6 +167,24 @@ async def next_number(session: AsyncSession) -> str:
 
 
 # ─── построение маршрута ─────────────────────────────────────────────────────
+async def _signer_disabled(
+    session: AsyncSession, user_id: str | None, email: str
+) -> bool:
+    """
+    Отключена ли учётная запись согласующего.
+
+    Проверяется и по почте: автор мог указать сотрудника адресом. У внешнего
+    согласующего учётной записи нет вовсе, и отключать у него нечего.
+    """
+    found = await session.execute(
+        select(User.id)
+        .where(or_(User.id == user_id, User.email == email.lower()))
+        .where(User.is_active.is_(False))
+        .limit(1)
+    )
+    return found.scalar_one_or_none() is not None
+
+
 async def build_route(
     session: AsyncSession,
     *,
@@ -223,6 +241,12 @@ async def build_route(
                 raise http_400(
                     f"Уровень {order_no}: у согласующего не указан ни сотрудник, "
                     f"ни адрес почты"
+                )
+            # Ссылка отключённого не работает, и маршрут остановился бы на нём.
+            if await _signer_disabled(session, user.id if user else None, email):
+                raise http_400(
+                    f"Уровень {order_no}: учётная запись {email} отключена — "
+                    f"выберите другого согласующего"
                 )
             resolved.append((signer, user, email))
 
@@ -742,6 +766,9 @@ async def resolve_sign_token(session: AsyncSession, token: str) -> ApprovalStep:
         raise http_410("Ссылка уже использована: решение по ней принято")
     if step.status != StepStatus.active:
         raise http_410(_step_refusal(step, await _route_status_of(session, step)))
+
+    if await _signer_disabled(session, step.signer_user_id, step.signer_email):
+        raise http_410("Учётная запись отключена — подписать документ по этой ссылке нельзя")
 
     expires = _as_aware(step.token_expires_at)
     if expires is not None and expires < _now():

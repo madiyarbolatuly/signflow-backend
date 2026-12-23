@@ -41,6 +41,31 @@ class UserOut(BaseModel):
     role: str
 
 
+class WaitingMemo(BaseModel):
+    """Записка на согласовании, в маршруте которой ждут решения сотрудника."""
+
+    id: int
+    number: str | None = None
+    title: str
+
+
+class StaffOut(UserOut):
+    """Сотрудник глазами администратора. В общий справочник (`UserOut`) эти
+    признаки не входят: авторам маршрутов они ни к чему."""
+
+    is_active: bool
+    #: Есть ли пароль: без него человек только подписывает по ссылке.
+    has_password: bool
+    waiting: list[WaitingMemo]
+
+
+class IssuedPassword(BaseModel):
+    """Новый пароль — показывается администратору один раз: в базе остаётся
+    только хеш."""
+
+    password: str
+
+
 class MeOut(UserOut):
     """`/auth/me`: в справочнике сотрудников признака смены пароля нет — он
     касается только самого человека."""
