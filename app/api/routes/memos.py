@@ -562,12 +562,15 @@ async def add_attachment(
         )
 
     name = storage.safe_file_name(file.filename or "file")
+    digest = file_digest(data)
     attachment = Attachment(
         memo_id=memo.id,
         file_name=name,
-        file_path=f"memos/{memo.id}/attachments/{name}",
+        # Каталог по содержимому: два разных «scan.pdf» в одной записке
+        # раньше ложились в один файл, и второй затирал первый.
+        file_path=f"memos/{memo.id}/attachments/{digest[:16]}/{name}",
         size=len(data),
-        file_hash=file_digest(data),
+        file_hash=digest,
     )
     storage.save_bytes(attachment.file_path, data)
     session.add(attachment)

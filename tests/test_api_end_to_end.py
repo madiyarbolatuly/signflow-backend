@@ -548,6 +548,38 @@ async def test_childcare_leave_needs_the_birth_certificate(api):
     assert resp.status_code == 200, resp.text
 
 
+async def test_many_attachments_with_the_same_name_do_not_overwrite(api):
+    """Сканы часто называются одинаково: каждый должен скачиваться своим —
+    и автору, и подписанту по ссылке."""
+    from sqlalchemy import select
+
+    from app.db.tables import ApprovalStep
+
+    client, maker = api
+    headers = await _login(client, "author@example.com", "verysecret123")
+    memo = (await client.post(f"{PREFIX}/memos", headers=headers, json={"title": "Сканы"})).json()
+    url = f"{PREFIX}/memos/{memo['id']}/attachments"
+    sent = [("scan.pdf", b"first"), ("scan.pdf", b"second"), ("договор.pdf", b"third")]
+    for name, data in sent:
+        up = await client.post(url, headers=headers, files={"file": (name, data)})
+        assert up.status_code == 201, up.text
+
+    listed = (await client.get(url, headers=headers)).json()
+    assert [f["file_name"] for f in listed] == [name for name, _ in sent]
+    got = [(await client.get(f"{url}/{f['id']}", headers=headers)).content for f in listed]
+    assert got == [data for _, data in sent]
+
+    resp = await client.post(f"{PREFIX}/memos/{memo['id']}/submit", headers=headers, json=ROUTE)
+    assert resp.status_code == 200, resp.text
+    async with maker() as s:
+        token = (await s.execute(select(ApprovalStep.action_token).where(
+            ApprovalStep.status == "active"))).scalars().first()
+    public = f"{PREFIX}/public/sign/{token}"
+    files = (await client.get(public)).json()["attachments"]
+    got = [(await client.get(f"{public}/attachments/{f['id']}")).content for f in files]
+    assert got == [data for _, data in sent]
+
+
 async def test_templates_are_listed_most_used_first(api):
     """В списке при создании записки сначала востребованные шаблоны; при
     равном числе записок — ожидаемая частота из seed."""
